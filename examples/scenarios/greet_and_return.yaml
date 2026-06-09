@@ -1,0 +1,47 @@
+name: greet_and_return
+description: >
+  Navigate to a greeting point, perform a greeting sequence,
+  then return home. Demonstrates labels, goto, restart, and
+  scenario nesting.
+
+defaults:
+  mode: await_result
+  on_failure: skip
+  timeout: 30.0
+
+steps:
+  - label: start
+
+  - skill: speak
+    args:
+      text: "Starting greeting run."
+
+  - skill: navigate_to_coordinates
+    args: { x: 4.0, y: 2.0, yaw: 0.0 }
+
+  - skill: execute_sport_command
+    args: { command: "Sit" }
+
+  - skill: speak
+    args:
+      text: "Hello! Welcome. I am your robotic assistant."
+
+  - skill: wait
+    args: { seconds: 5.0 }
+
+  - skill: execute_sport_command
+    args: { command: "StandUp" }
+
+  # Return home
+  - skill: navigate_to_coordinates
+    args: { x: 0.0, y: 0.0, yaw: 0.0 }
+
+  - skill: speak
+    args:
+      text: "Back at base. Restarting in 10 seconds."
+
+  - skill: wait
+    args: { seconds: 10.0 }
+
+  # Loop forever
+  - restart: true

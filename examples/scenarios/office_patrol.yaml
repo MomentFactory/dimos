@@ -1,0 +1,57 @@
+name: office_patrol
+description: >
+  Patrol office waypoints, greet at each stop, look for people.
+  Demonstrates groups, fire_and_forget, on_complete, and parallel steps.
+
+defaults:
+  mode: await_result
+  on_failure: abort
+  timeout: 30.0
+
+steps:
+  # Start perception in background (no capability conflict with movement)
+  - skill: look_out_for
+    args:
+      description_of_things: ["a person waving"]
+    mode: fire_and_forget
+    on_complete:
+      - skill: speak
+        args:
+          text: "I see someone waving! Hello there!"
+
+  # Patrol waypoints in a loop
+  - group: waypoint_patrol
+    repeat: 2
+    steps:
+      - skill: navigate_to_coordinates
+        args: { x: 3.0, y: 1.5, yaw: 0.0 }
+
+      - parallel:
+          steps:
+            - skill: speak
+              args: { text: "Checkpoint Alpha reached." }
+            - skill: execute_sport_command
+              args: { command: "Sit" }
+
+      - skill: wait
+        args: { seconds: 3.0 }
+
+      - skill: execute_sport_command
+        args: { command: "StandUp" }
+
+      - skill: navigate_to_coordinates
+        args: { x: 0.0, y: 5.0, yaw: 90.0 }
+
+      - skill: speak
+        args: { text: "Checkpoint Bravo reached." }
+
+  # Stop background perception
+  - skill: stop_looking_out
+
+  # Return to base
+  - skill: navigate_to_coordinates
+    args: { x: 0.0, y: 0.0, yaw: 0.0 }
+    on_failure: "retry:2"
+
+  - skill: speak
+    args: { text: "Patrol complete. Back at base." }
