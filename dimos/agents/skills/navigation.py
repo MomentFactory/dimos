@@ -252,17 +252,19 @@ class NavigationSkillContainer(Module):
         return self._navigate_to(goal_pose, message)
 
     @skill(uses=[CAP_MOVEMENT])
-    def navigate_to_coordinates(self, x: float, y: float, yaw: float = 0.0) -> str:
-        """Navigate the robot to absolute map coordinates.
+    def navigate_to_coordinates(
+        self, x: float, y: float, yaw: float = 0.0, timeout: float = 60.0
+    ) -> str:
+        """Navigate the robot to absolute map coordinates and wait until it arrives.
 
-        Sends the robot to the specified (x, y) position in the map frame,
-        facing the direction given by yaw.
+        Blocks until the robot reaches the destination or the timeout expires.
 
         Args:
             x: X coordinate in the map frame (meters).
             y: Y coordinate in the map frame (meters).
             yaw: Heading in degrees. 0 = forward along the map X axis,
                 90 = left along the map Y axis.
+            timeout: Maximum time in seconds to wait for arrival.
         """
         if not self._skill_started:
             raise ValueError(f"{self} has not been started.")
@@ -274,10 +276,28 @@ class NavigationSkillContainer(Module):
             frame_id="map",
         )
 
-        return self._navigate_to(
-            goal_pose,
-            f"Navigating to ({x:.2f}, {y:.2f}) with heading {yaw:.1f} deg.",
-        )
+        self._navigation.set_goal(goal_pose)
+        desc = f"({x:.2f}, {y:.2f}) heading {yaw:.1f} deg"
+        logger.info(f"navigate_to_coordinates: goal set for {desc}")
+
+        start_time = time.time()
+        # Wait briefly for the planner to transition out of IDLE
+        time.sleep(0.5)
+
+        while time.time() - start_time < timeout:
+            state = self._navigation.get_state()
+            if state == NavigationState.IDLE:
+                if self._navigation.is_goal_reached():
+                    logger.info(f"navigate_to_coordinates: arrived at {desc}")
+                    return f"Arrived at {desc}."
+                else:
+                    logger.warning(f"navigate_to_coordinates: goal cancelled for {desc}")
+                    return f"Navigation to {desc} was cancelled or failed."
+            time.sleep(0.25)
+
+        logger.warning(f"navigate_to_coordinates: timed out after {timeout}s for {desc}")
+        self._navigation.cancel_goal()
+        return f"Navigation to {desc} timed out after {timeout:.0f}s."
 
     @skill
     def stop_navigation(self) -> str:
