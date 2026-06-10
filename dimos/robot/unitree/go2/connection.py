@@ -84,6 +84,7 @@ class Go2ConnectionProtocol(Protocol):
     def standup(self) -> bool: ...
     def liedown(self) -> bool: ...
     def balance_stand(self) -> bool: ...
+    def free_walk(self) -> bool: ...
     def set_obstacle_avoidance(self, enabled: bool = True) -> None: ...
     def enable_rage_mode(self) -> bool: ...
     def publish_request(self, topic: str, data: dict) -> dict: ...  # type: ignore[type-arg]
@@ -338,6 +339,11 @@ class GO2Connection(Module, Camera, Pointcloud):
     def balance_stand(self) -> bool:
         """Enter BalanceStand: neutral state for switching locomotion modes"""
         return self.connection.balance_stand()
+
+    @rpc
+    def free_walk(self) -> bool:
+        """Enter FreeWalk: locomotion mode that accepts velocity commands."""
+        return bool(self.connection.free_walk())
 
     @rpc
     def enable_rage_mode(self) -> bool:

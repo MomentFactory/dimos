@@ -173,7 +173,7 @@ class NavigationSkillContainer(Module):
             f"Navigating to pose: ({pose.position.x:.2f}, {pose.position.y:.2f}, {pose.position.z:.2f})"
         )
         if self._connection is not None:
-            self._connection.balance_stand()
+            self._connection.free_walk()
             time.sleep(1.0)
         self._navigation.set_goal(pose)
 
@@ -282,7 +282,7 @@ class NavigationSkillContainer(Module):
         )
 
         if self._connection is not None:
-            self._connection.balance_stand()
+            self._connection.free_walk()
             time.sleep(1.0)
         self._navigation.set_goal(goal_pose)
         desc = f"({x:.2f}, {y:.2f}) heading {yaw:.1f} deg"
@@ -293,14 +293,16 @@ class NavigationSkillContainer(Module):
         time.sleep(0.5)
 
         while time.time() - start_time < timeout:
+            # Check is_goal_reached() first to avoid a race where the planner
+            # transitions arrived→idle and clears the flag before we poll.
+            if self._navigation.is_goal_reached():
+                logger.info(f"navigate_to_coordinates: arrived at {desc}")
+                return f"Arrived at {desc}."
             state = self._navigation.get_state()
             if state == NavigationState.IDLE:
-                if self._navigation.is_goal_reached():
-                    logger.info(f"navigate_to_coordinates: arrived at {desc}")
-                    return f"Arrived at {desc}."
-                else:
-                    logger.warning(f"navigate_to_coordinates: goal cancelled for {desc}")
-                    return f"Navigation to {desc} was cancelled or failed."
+                # IDLE but not reached — goal was cancelled or failed
+                logger.warning(f"navigate_to_coordinates: goal cancelled for {desc}")
+                return f"Navigation to {desc} was cancelled or failed."
             time.sleep(0.25)
 
         logger.warning(f"navigate_to_coordinates: timed out after {timeout}s for {desc}")
