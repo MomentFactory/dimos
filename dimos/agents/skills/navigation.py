@@ -12,6 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+import math
 import time
 from typing import Any
 
@@ -249,6 +250,34 @@ class NavigationSkillContainer(Module):
 
         message = f"Found a location in the semantic map matching '{query}'."
         return self._navigate_to(goal_pose, message)
+
+    @skill(uses=[CAP_MOVEMENT])
+    def navigate_to_coordinates(self, x: float, y: float, yaw_degrees: float = 0.0) -> str:
+        """Navigate the robot to absolute map coordinates.
+
+        Sends the robot to the specified (x, y) position in the map frame,
+        facing the direction given by yaw_degrees.
+
+        Args:
+            x: X coordinate in the map frame (meters).
+            y: Y coordinate in the map frame (meters).
+            yaw_degrees: Heading in degrees. 0 = forward along the map X axis,
+                90 = left along the map Y axis.
+        """
+        if not self._skill_started:
+            raise ValueError(f"{self} has not been started.")
+
+        yaw_rad = math.radians(yaw_degrees)
+        goal_pose = PoseStamped(
+            position=make_vector3(x, y, 0),
+            orientation=Quaternion.from_euler(make_vector3(0, 0, yaw_rad)),
+            frame_id="map",
+        )
+
+        return self._navigate_to(
+            goal_pose,
+            f"Navigating to ({x:.2f}, {y:.2f}) with heading {yaw_degrees:.1f} deg.",
+        )
 
     @skill
     def stop_navigation(self) -> str:
