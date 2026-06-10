@@ -31,13 +31,13 @@ steps:
             - skill: speak
               args: { text: "Checkpoint Alpha reached." }
             - skill: execute_sport_command
-              args: { command: "Sit" }
+              args: { command_name: "Sit" }
 
       - skill: wait
         args: { seconds: 3.0 }
 
       - skill: execute_sport_command
-        args: { command: "StandUp" }
+        args: { command_name: "StandUp" }
 
       - skill: navigate_to_coordinates
         args: { x: 0.0, y: 5.0, yaw: 90.0 }

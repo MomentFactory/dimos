@@ -200,18 +200,17 @@ class ScenarioRunner(Module):
         try:
             self._execute_steps(scenario.steps, scenario.defaults)
             self._status = "completed"
-            self.tool_update("run_scenario", f"Scenario {scenario.name!r} completed.")
+            logger.info("Scenario completed", scenario=scenario.name)
         except _GotoSignal:
             self._status = "error"
-            self.tool_update("run_scenario", "Unresolved goto target.")
+            logger.error("Unresolved goto target", scenario=scenario.name)
         except Exception as e:
             if self._cancel_event.is_set():
                 self._status = "cancelled"
-                self.tool_update("run_scenario", f"Scenario {scenario.name!r} cancelled.")
+                logger.info("Scenario cancelled", scenario=scenario.name)
             else:
                 self._status = "failed"
                 logger.exception("Scenario failed", scenario=scenario.name)
-                self.tool_update("run_scenario", f"Scenario {scenario.name!r} failed: {e}")
         finally:
             with self._on_complete_lock:
                 threads = list(self._on_complete_threads)
@@ -268,7 +267,7 @@ class ScenarioRunner(Module):
         timeout = step.timeout or defaults.timeout
         adapter = self._get_adapter()
 
-        self.tool_update("run_scenario", f"Executing: {step.skill}({step.args})")
+        logger.info("Scenario step", skill=step.skill, args=step.args, mode=mode.value)
 
         if mode == StepMode.fire_and_forget:
             self._fire_and_forget(step, adapter)
@@ -309,7 +308,7 @@ class ScenarioRunner(Module):
                 content = result.get("content", [])
                 parts = [c.get("text", "") for c in content if c.get("type") == "text"]
                 text = "\n".join(parts)
-                self.tool_update("run_scenario", f"  Result: {text[:200]}")
+                logger.info("Scenario step result", skill=skill_name, result=text[:200])
                 return text
             except (McpError, Exception) as e:
                 last_error = e
@@ -326,7 +325,7 @@ class ScenarioRunner(Module):
         if policy.action == "abort":
             raise RuntimeError(f"Skill {skill_name!r} failed after {attempts} attempt(s): {last_error}")
         # skip: just continue
-        self.tool_update("run_scenario", f"  Skipped (failed): {skill_name} - {last_error}")
+        logger.warning("Scenario step skipped", skill=skill_name, error=str(last_error))
         return ""
 
     def _wait_for_tool_stop(self, skill_name: str, timeout: float) -> None:
@@ -343,7 +342,6 @@ class ScenarioRunner(Module):
         try:
             if not done.wait(timeout=timeout):
                 logger.warning("wait_for_completion timed out", skill=skill_name, timeout=timeout)
-                self.tool_update("run_scenario", f"  Timed out waiting for {skill_name}")
         finally:
             cleanup()
 
@@ -364,7 +362,7 @@ class ScenarioRunner(Module):
                 done.wait()
                 if self._cancel_event.is_set():
                     return
-                self.tool_update("run_scenario", f"on_complete triggered for {skill_name}")
+                logger.info("on_complete triggered", skill=skill_name)
                 defaults = ScenarioDefaults()
                 self._execute_steps(sub_steps, defaults)
             except Exception:
@@ -387,18 +385,18 @@ class ScenarioRunner(Module):
             # infinite loop until cancel
             count = 0
             while not self._cancel_event.is_set():
-                self.tool_update("run_scenario", f"Group {group.group!r} iteration {count + 1}")
+                logger.info("Group iteration", group=group.group, iteration=count + 1)
                 self._execute_steps(group.steps, defaults)
                 count += 1
         else:
             for i in range(iterations):
                 if self._cancel_event.is_set():
                     return
-                self.tool_update("run_scenario", f"Group {group.group!r} iteration {i + 1}/{iterations}")
+                logger.info("Group iteration", group=group.group, iteration=f"{i + 1}/{iterations}")
                 self._execute_steps(group.steps, defaults)
 
     def _execute_parallel(self, par: ParallelStep, defaults: ScenarioDefaults) -> None:
-        self.tool_update("run_scenario", f"Parallel: {len(par.steps)} steps")
+        logger.info("Parallel execution", n_steps=len(par.steps))
         adapter = self._get_adapter()
 
         def run_one(step: SkillStep) -> str:
@@ -415,11 +413,11 @@ class ScenarioRunner(Module):
 
     def _execute_wait_for(self, step: WaitForStep, defaults: ScenarioDefaults) -> None:
         timeout = step.timeout or defaults.timeout
-        self.tool_update("run_scenario", f"Waiting for {step.wait_for} (timeout={timeout}s)")
+        logger.info("Waiting for tool", skill=step.wait_for, timeout=timeout)
         self._wait_for_tool_stop(step.wait_for, timeout)
 
     def _execute_scenario_ref(self, ref: ScenarioRefStep) -> None:
-        self.tool_update("run_scenario", f"Running sub-scenario: {ref.scenario}")
+        logger.info("Running sub-scenario", scenario=ref.scenario)
         sub = self._load_scenario(ref.scenario)
         self._execute_steps(sub.steps, sub.defaults)
         if ref.stop_parent:
