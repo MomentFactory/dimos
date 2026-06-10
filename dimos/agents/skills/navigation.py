@@ -33,6 +33,7 @@ from dimos.navigation.navigation_spec import NavigationInterfaceSpec
 from dimos.navigation.visual.query import get_object_bbox_from_image
 from dimos.perception.object_tracking_spec import ObjectTrackingSpec
 from dimos.perception.spatial_memory_spec import SpatialMemorySpec
+from dimos.robot.unitree.go2.connection_spec import GO2ConnectionSpec
 from dimos.types.robot_location import RobotLocation
 from dimos.utils.logging_config import setup_logger
 
@@ -48,6 +49,7 @@ class NavigationSkillContainer(Module):
     _spatial_memory: SpatialMemorySpec
     _navigation: NavigationInterfaceSpec
     _object_tracking: ObjectTrackingSpec | None = None
+    _connection: GO2ConnectionSpec | None = None
 
     color_image: In[Image]
     odom: In[PoseStamped]
@@ -170,6 +172,9 @@ class NavigationSkillContainer(Module):
         logger.info(
             f"Navigating to pose: ({pose.position.x:.2f}, {pose.position.y:.2f}, {pose.position.z:.2f})"
         )
+        if self._connection is not None:
+            self._connection.balance_stand()
+            time.sleep(1.0)
         self._navigation.set_goal(pose)
 
         return (
@@ -276,6 +281,9 @@ class NavigationSkillContainer(Module):
             frame_id="map",
         )
 
+        if self._connection is not None:
+            self._connection.balance_stand()
+            time.sleep(1.0)
         self._navigation.set_goal(goal_pose)
         desc = f"({x:.2f}, {y:.2f}) heading {yaw:.1f} deg"
         logger.info(f"navigate_to_coordinates: goal set for {desc}")
