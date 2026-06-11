@@ -171,27 +171,21 @@ class NavigationSkillContainer(Module):
     def _prepare_for_navigation(self) -> None:
         """Ensure the robot is in a locomotion mode that accepts velocity commands.
 
-        Re-sends the MOTION_SWITCHER command to re-activate the "ai" controller,
-        which is what the physical Start button on the remote does and what the
-        WebRTC startup sequence does. Sport commands like Sit/StandUp can leave
-        the FSM in a state where WIRELESS_CONTROLLER velocity messages are ignored;
-        re-selecting the motion switcher mode restores this.
+        Sends RecoveryStand (api_id 1006) via SPORT_MOD to reset the FSM to a
+        command-accepting state. This is the documented recovery path after sport
+        commands like Sit/StandUp that leave the FSM in a state where
+        WIRELESS_CONTROLLER velocity messages are ignored.
 
         No-op on non-Go2 blueprints where _connection is None.
         """
         if self._connection is None:
             return
-        logger.info("Preparing for navigation: re-selecting motion switcher 'ai' mode")
-        self._connection.publish_request(
-            "rt/api/motion_switcher/request",
-            {"api_id": 1002, "parameter": {"name": "ai"}},
-        )
-        time.sleep(1.0)
+        logger.info("Preparing for navigation: RecoveryStand")
         self._connection.publish_request(
             "rt/api/sport/request",
-            {"api_id": 1002},  # BalanceStand
+            {"api_id": 1006},  # RecoveryStand
         )
-        time.sleep(0.5)
+        time.sleep(2.0)
 
     def _navigate_to(self, pose: PoseStamped, message: str) -> str:
         logger.info(
