@@ -168,13 +168,25 @@ class NavigationSkillContainer(Module):
 
         return self._navigate_to(goal_pose, f"Found a tagged location called '{query}'.")
 
+    def _prepare_for_navigation(self) -> None:
+        """Ensure the robot is in a locomotion mode that accepts velocity commands.
+
+        Mirrors the DDS adapter's proven sequence: StandUp → settle → FreeWalk → settle.
+        No-op on non-Go2 blueprints where _connection is None.
+        """
+        if self._connection is None:
+            return
+        logger.info("Preparing for navigation: StandUp -> FreeWalk")
+        self._connection.standup()
+        time.sleep(2.0)
+        self._connection.free_walk()
+        time.sleep(1.0)
+
     def _navigate_to(self, pose: PoseStamped, message: str) -> str:
         logger.info(
             f"Navigating to pose: ({pose.position.x:.2f}, {pose.position.y:.2f}, {pose.position.z:.2f})"
         )
-        if self._connection is not None:
-            self._connection.free_walk()
-            time.sleep(1.0)
+        self._prepare_for_navigation()
         self._navigation.set_goal(pose)
 
         return (
@@ -281,9 +293,7 @@ class NavigationSkillContainer(Module):
             frame_id="map",
         )
 
-        if self._connection is not None:
-            self._connection.free_walk()
-            time.sleep(1.0)
+        self._prepare_for_navigation()
         self._navigation.set_goal(goal_pose)
         desc = f"({x:.2f}, {y:.2f}) heading {yaw:.1f} deg"
         logger.info(f"navigate_to_coordinates: goal set for {desc}")
