@@ -380,9 +380,49 @@ class McpServer(Module):
     def on_system_modules(self, modules: list[RPCClient]) -> None:
         # TODO: this is a bit hacky, also not thread-safe
         assert self.rpc is not None
-        app.state.skills = [
-            skill_info for module in modules for skill_info in (module.get_skills() or [])
-        ]
+
+        # Retry skill registration until at least some skills are found.
+        # When the coordinator pickles the ModuleProxy list and sends it via
+        # IPC, each RPCClient is reconstructed with a fresh LCMRPC connection.
+        # These new connections may not reach module workers immediately,
+        # causing get_skills() to fail.  One module failure used to kill the
+        # entire list comprehension (no try/except), leaving app.state.skills
+        # permanently empty.  We now:
+        #   1. Wrap each get_skills() call so one bad module can't block the rest.
+        #   2. Retry up to 30 s so transient LCM startup delays are absorbed.
+        _RETRY_TIMEOUT = 30.0
+        _RETRY_INTERVAL = 1.0
+        deadline = time.monotonic() + _RETRY_TIMEOUT
+
+        while True:
+            skills: list[SkillInfo] = []
+            for module in modules:
+                try:
+                    skills.extend(module.get_skills() or [])
+                except Exception as e:
+                    logger.warning(
+                        "Failed to get skills from module, will retry",
+                        module=getattr(module, "remote_name", str(module)),
+                        error=str(e),
+                    )
+
+            if skills:
+                break
+
+            if time.monotonic() >= deadline:
+                logger.error(
+                    "McpServer: no skills registered after retrying for "
+                    f"{_RETRY_TIMEOUT:.0f}s. Agent will start with zero tools."
+                )
+                break
+
+            logger.debug(
+                f"McpServer: all get_skills() calls returned empty, "
+                f"retrying in {_RETRY_INTERVAL:.0f}s..."
+            )
+            time.sleep(_RETRY_INTERVAL)
+
+        app.state.skills = skills
         app.state.skills_by_name = {s.func_name: s for s in app.state.skills}
         app.state.rpc_calls = {
             skill_info.func_name: RpcCall(
