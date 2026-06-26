@@ -480,26 +480,13 @@ class UnitreeSkillContainer(Module):
             lateral_m        = float(tvec[0])
             distance_m       = float(tvec[2])
             distance_error_m = distance_m - target_distance
-
-            # --- yaw: perpendicularity from rvec (not just bearing angle) ---
-            # rvec encodes the full 3D orientation of the marker face relative to the camera.
-            # Extracting the yaw component from the rotation matrix gives the true angle
-            # the robot needs to rotate to face the screen squarely — even if the marker
-            # appears centered in the image but the robot is standing at an angle.
-            R, _ = cv2.Rodrigues(rvec)
-            # Column 2 of R is the marker's surface normal in camera frame.
-            # When perpendicular: R[0][2]=0, R[2][2]>0.
-            # yaw_perp > 0 means marker tilts to the right → rotate right.
-            yaw_perp_deg  = math.degrees(math.atan2(R[0][2], -R[2][2]))
-            # Bearing angle kept for reference/diagnose comparison only
-            yaw_bearing_deg = math.degrees(math.atan2(lateral_m, distance_m))
+            yaw_error_deg    = math.degrees(math.atan2(lateral_m, distance_m))
 
             logger.info(
                 f"align_to_marker raw: tvec=[{tvec[0]:.3f}, {tvec[1]:.3f}, {tvec[2]:.3f}]m  "
                 f"rvec=[{rvec[0]:.3f}, {rvec[1]:.3f}, {rvec[2]:.3f}]  "
                 f"lateral={lateral_m:.3f}m  distance={distance_m:.3f}m  "
-                f"dist_error={distance_error_m:.3f}m  "
-                f"yaw_perp={yaw_perp_deg:.1f}°  yaw_bearing={yaw_bearing_deg:.1f}°"
+                f"dist_error={distance_error_m:.3f}m  yaw_error={yaw_error_deg:.1f}°"
             )
 
             # --- diagnose mode: report and exit without moving ---
@@ -508,8 +495,7 @@ class UnitreeSkillContainer(Module):
                     f"Marker {marker_id} detected. "
                     f"lateral={lateral_m * 100:.1f}cm, "
                     f"distance={distance_m:.3f}m (error={distance_error_m * 100:.1f}cm), "
-                    f"yaw_perp={yaw_perp_deg:.1f}° (perpendicularity), "
-                    f"yaw_bearing={yaw_bearing_deg:.1f}° (bearing). "
+                    f"yaw_error={yaw_error_deg:.1f}°. "
                     f"tvec=[{tvec[0]:.3f}, {tvec[1]:.3f}, {tvec[2]:.3f}]m. "
                     f"No movement applied."
                 )
@@ -531,27 +517,24 @@ class UnitreeSkillContainer(Module):
 
             # --- check tolerances (iterative mode early exit) ---
             distance_ok = abs(distance_error_m) < tolerance_cm / 100.0
-            yaw_ok      = abs(yaw_perp_deg) < tolerance_deg
-            lateral_ok  = abs(lateral_m) < tolerance_cm / 100.0
+            yaw_ok      = abs(yaw_error_deg) < tolerance_deg
 
-            if mode == "iterative" and distance_ok and yaw_ok and lateral_ok:
+            if mode == "iterative" and distance_ok and yaw_ok:
                 return (
                     f"Alignment complete after {iteration} iteration(s). "
                     f"lateral={lateral_m * 100:.1f}cm, distance={distance_m:.2f}m, "
-                    f"yaw_perp={yaw_perp_deg:.1f}°."
+                    f"yaw_error={yaw_error_deg:.1f}°."
                 )
 
             # --- apply corrections with direct velocity commands (bypasses A* planner) ---
-            yaw_correction  = max(-_MAX_YAW_DEG,    min(_MAX_YAW_DEG,    yaw_perp_deg))
-            lateral_correction = max(-_MAX_LATERAL_M, min(_MAX_LATERAL_M, -lateral_m))
+            yaw_correction  = max(-_MAX_YAW_DEG,    min(_MAX_YAW_DEG,    -yaw_error_deg))
             dist_correction = max(-_MAX_DISTANCE_M, min(_MAX_DISTANCE_M,  distance_error_m))
 
             # Velocities are conservative for fine alignment
             _YAW_VEL = 0.15  # rad/s — slow for precision, less overshoot
-            _LAT_VEL = 0.08  # m/s — slow for precision
             _FWD_VEL = 0.15  # m/s
 
-            # 1. Yaw — rotate to face the screen perpendicularly (using rvec, not bearing)
+            # 1. Yaw — rotate to face marker squarely (bearing angle)
             if abs(yaw_correction) > 0.5:
                 yaw_sign = 1.0 if yaw_correction > 0 else -1.0
                 self._connection.move(
@@ -560,19 +543,7 @@ class UnitreeSkillContainer(Module):
                 )
                 time.sleep(0.5)
 
-            # 2. Lateral — strafe to centre in front of the screen.
-            #    Only applied in iterative mode — after yaw is corrected, lateral is
-            #    well-defined (strafe is now parallel to the screen surface).
-            #    In single mode, skip lateral; yaw correction naturally reduces it.
-            if mode == "iterative" and abs(lateral_correction) > 0.02:
-                lat_sign = 1.0 if lateral_correction > 0 else -1.0
-                self._connection.move(
-                    Twist(linear=Vector3(0, lat_sign * _LAT_VEL, 0), angular=Vector3(0, 0, 0)),
-                    duration=abs(lateral_correction) / _LAT_VEL,
-                )
-                time.sleep(0.5)
-
-            # 3. Distance — move forward/back along the corrected heading
+            # 2. Distance — move forward/back along the corrected heading
             if abs(dist_correction) > 0.02:
                 fwd_sign = 1.0 if dist_correction > 0 else -1.0
                 self._connection.move(
@@ -584,16 +555,13 @@ class UnitreeSkillContainer(Module):
         # Final measurement after all iterations
         result = self._detect_aruco_pose(marker_id)
         if result is not None:
-            rvec_f, tvec_f, _ = result
+            _, tvec_f, _ = result
             fl = float(tvec_f[0])
             fd = float(tvec_f[2])
-            R_f, _ = cv2.Rodrigues(rvec_f)
-            fy_perp    = math.degrees(math.atan2(R_f[0][2], -R_f[2][2]))
-            fy_bearing = math.degrees(math.atan2(fl, fd))
+            fy = math.degrees(math.atan2(fl, fd))
             return (
                 f"Alignment complete ({mode}, {iterations} iteration(s)). "
-                f"Final: lateral={fl * 100:.1f}cm, distance={fd:.2f}m, "
-                f"yaw_perp={fy_perp:.1f}° yaw_bearing={fy_bearing:.1f}°."
+                f"Final: lateral={fl * 100:.1f}cm, distance={fd:.2f}m, yaw_error={fy:.1f}°."
             )
 
         return f"Alignment applied ({mode}, {iterations} iteration(s)). Marker not visible for final check."
