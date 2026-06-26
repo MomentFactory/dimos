@@ -518,8 +518,9 @@ class UnitreeSkillContainer(Module):
             # --- check tolerances (iterative mode early exit) ---
             distance_ok = abs(distance_error_m) < tolerance_cm / 100.0
             yaw_ok      = abs(yaw_error_deg) < tolerance_deg
+            lateral_ok  = abs(lateral_m) < tolerance_cm / 100.0
 
-            if mode == "iterative" and distance_ok and yaw_ok:
+            if mode == "iterative" and distance_ok and yaw_ok and lateral_ok:
                 return (
                     f"Alignment complete after {iteration} iteration(s). "
                     f"lateral={lateral_m * 100:.1f}cm, distance={distance_m:.2f}m, "
@@ -527,15 +528,20 @@ class UnitreeSkillContainer(Module):
                 )
 
             # --- apply corrections with direct velocity commands (bypasses A* planner) ---
-            yaw_correction  = max(-_MAX_YAW_DEG,    min(_MAX_YAW_DEG,    -yaw_error_deg))
-            dist_correction = max(-_MAX_DISTANCE_M, min(_MAX_DISTANCE_M,  distance_error_m))
+            dist_correction = max(-_MAX_DISTANCE_M, min(_MAX_DISTANCE_M, distance_error_m))
 
             # Velocities are conservative for fine alignment
-            _YAW_VEL = 0.15  # rad/s — slow for precision, less overshoot
-            _FWD_VEL = 0.15  # m/s
+            _YAW_VEL    = 0.15  # rad/s
+            _STRAFE_VEL = 0.08  # m/s — slow lateral for precision
+            _FWD_VEL    = 0.15  # m/s
 
-            # 1. Yaw — rotate to face marker squarely (bearing angle)
-            if abs(yaw_correction) > 0.5:
+            # Coarse yaw threshold — only rotate if significantly off-angle.
+            # Purpose: keep marker visible during subsequent strafe.
+            _COARSE_YAW_THRESH = 5.0  # degrees
+
+            # 1. Coarse yaw (bearing angle) — get roughly facing the screen
+            if abs(yaw_error_deg) > _COARSE_YAW_THRESH:
+                yaw_correction = max(-_MAX_YAW_DEG, min(_MAX_YAW_DEG, -yaw_error_deg))
                 yaw_sign = 1.0 if yaw_correction > 0 else -1.0
                 self._connection.move(
                     Twist(linear=Vector3(0, 0, 0), angular=Vector3(0, 0, yaw_sign * _YAW_VEL)),
@@ -543,7 +549,19 @@ class UnitreeSkillContainer(Module):
                 )
                 time.sleep(0.5)
 
-            # 2. Distance — move forward/back along the corrected heading
+            # 2. Strafe to center marker laterally.
+            #    When lateral ≈ 0 the camera is looking straight at the marker,
+            #    which implies the robot is perpendicular to the screen — no rvec needed.
+            lateral_correction = max(-_MAX_LATERAL_M, min(_MAX_LATERAL_M, -lateral_m))
+            if abs(lateral_correction) > 0.02:
+                lat_sign = 1.0 if lateral_correction > 0 else -1.0
+                self._connection.move(
+                    Twist(linear=Vector3(0, lat_sign * _STRAFE_VEL, 0), angular=Vector3(0, 0, 0)),
+                    duration=abs(lateral_correction) / _STRAFE_VEL,
+                )
+                time.sleep(0.5)
+
+            # 3. Distance — move forward/back to reach target distance
             if abs(dist_correction) > 0.02:
                 fwd_sign = 1.0 if dist_correction > 0 else -1.0
                 self._connection.move(
