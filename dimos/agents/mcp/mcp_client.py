@@ -151,30 +151,17 @@ class McpClient(Module):
 
     def _try_fetch_tools(self, timeout: float, interval: float) -> dict[str, Any] | None:
         deadline = time.monotonic() + timeout
-        initialized = False
 
-        while time.monotonic() < deadline:
+        while True:
             try:
-                if not initialized:
-                    self._mcp_request("initialize")
-                    initialized = True
+                self._mcp_request("initialize")
+                break
+            except (httpx.ConnectError, httpx.RemoteProtocolError):
+                if time.monotonic() >= deadline:
+                    return None
+                time.sleep(interval)
 
-                result = self._mcp_request("tools/list")
-                tools = result.get("tools", [])
-                if tools:
-                    return result
-
-                # Server is up but McpServer.on_system_modules() hasn't finished
-                # registering skills yet — wait and retry.
-                logger.debug("MCP server returned empty tools list, retrying...")
-
-            except httpx.TransportError:
-                # Covers ConnectError, ReadTimeout, ConnectTimeout, etc.
-                initialized = False
-
-            time.sleep(interval)
-
-        return None
+        return self._mcp_request("tools/list")
 
     def _mcp_tool_to_langchain(self, mcp_tool: dict[str, Any]) -> StructuredTool:
         name = mcp_tool["name"]
