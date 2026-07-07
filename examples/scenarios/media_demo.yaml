@@ -1,0 +1,39 @@
+name: media_demo
+description: >
+  Demonstrates triggering a remote HTTP media player from a scenario.
+  Shows blocking playback (await_result), fire_and_forget, and stop_media.
+  Adjust the url and file arguments to match your setup.
+
+defaults:
+  mode: await_result
+  on_failure: abort
+  timeout: 30.0
+
+steps:
+  # Play a video and wait for it to finish before moving on.
+  # The server must only respond once playback is complete.
+  - skill: play_video
+    args:
+      url: "http://192.168.1.50:8080"
+      file: "intro.mp4"
+      timeout: 120.0
+    timeout: 125.0   # scenario-level timeout — slightly longer than the HTTP timeout
+
+  # Navigate while audio plays in the background (fire_and_forget).
+  - skill: play_audio
+    args:
+      url: "http://192.168.1.50:8080"
+      file: "background_music.wav"
+      timeout: 300.0
+    mode: fire_and_forget
+
+  - skill: navigate_to_coordinates
+    args: { x: 3.0, y: 1.5, yaw: 0.0 }
+
+  - skill: navigate_to_coordinates
+    args: { x: 0.0, y: 0.0, yaw: 0.0 }
+
+  # Stop the background audio now that we are back at base.
+  - skill: stop_media
+    args:
+      url: "http://192.168.1.50:8080"

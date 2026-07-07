@@ -21,6 +21,7 @@ from dimos.core.coordination.blueprints import autoconnect
 from dimos.robot.unitree.go2.connection import GO2Connection
 from dimos.robot.unitree.go2.skills.speak_skill import UnitreeSpeakSkillContainer
 from dimos.robot.unitree.unitree_skill_container import UnitreeSkillContainer
+from dimos.skills.media.media_player_skill import MediaPlayerSkillContainer
 
 _common_agentic = autoconnect(
     NavigationSkillContainer.blueprint(),
@@ -29,6 +30,7 @@ _common_agentic = autoconnect(
     WebInput.blueprint(),
     UnitreeSpeakSkillContainer.blueprint(),
     ScenarioRunner.blueprint(),
+    MediaPlayerSkillContainer.blueprint(),
 )
 
 __all__ = ["_common_agentic"]
